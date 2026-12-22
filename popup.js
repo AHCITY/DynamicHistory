@@ -5,6 +5,7 @@ const names={removed:"History removed",safe:"No matching rule",preview:"Rule mat
 function render(data){
   const opts=data.options||DH.DEFAULTS;
   DH.applyTheme(opts.theme);
+  $("apply-page").hidden=opts.mode!=="automatic" || !["preview","error"].includes(data.status);
   $("mode-label").textContent=opts.mode==="automatic"?"Automatic rules":"Preview mode";
   $("status-card").dataset.status=data.status;
   $("status").textContent=names[data.status]||"Checking page";
@@ -14,8 +15,16 @@ function render(data){
 async function update(){
   try{render(await browser.runtime.sendMessage({type:"status"}));}catch(_){render({status:"error",reason:"The background page is unavailable."});}
 }
+$("apply-page").addEventListener("click",async()=>{
+  $("apply-page").disabled=true;
+  try{
+    const [tab]=await browser.tabs.query({active:true,currentWindow:true});
+    await browser.tabs.sendMessage(tab.id,{type:"applyPage"},{frameId:0});
+    await update();
+  }catch(_){$("reason").textContent="Reload the page to reconnect the extension.";}
+  finally{$("apply-page").disabled=false;}
+});
 $("options").addEventListener("click",()=>browser.runtime.openOptionsPage());
 browser.runtime.onMessage.addListener(msg=>{if(msg?.type==="statusChanged")update();});
 browser.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes[DH.KEY])update();});
 update();
-

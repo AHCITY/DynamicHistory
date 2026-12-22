@@ -8,13 +8,26 @@
     catch (_) { return null; }
   }
   const host = url => url.hostname.toLowerCase().replace(/\.$/,"");
+  const canonical = name => name.replace(/^www\.(?=.+\.)/,"");
   function literalHost(rule) {
-    const url = webURL("https://"+rule);
-    if (!url || url.username || url.password || url.port || url.pathname !== "/" || url.search || url.hash ||
-        /[\s/@?#]/.test(rule)) throw new Error("Enter an exact hostname (no URL, port or path)");
-    // Explicit ports (including default ports) are not hostnames.
-    if (!rule.startsWith("[") && rule.includes(":")) throw new Error("Enter a hostname without a port");
-    return host(url);
+    const name=rule.replace(/^https?:\/\//i,"").replace(/\/$/,"");
+    const url=webURL("https://"+name);
+    if (!url || /[\s\\/@?#%]/.test(name) || (name.includes(":") && !/^\[[\da-f:]+\]$/i.test(name))
+        || !host(url) || host(url).includes("..") || host(url).startsWith("."))
+      throw new Error("Use a hostname or HTTP(S) origin without a path or port");
+    return canonical(host(url));
+  }
+  // Only extract query text on known search routes. Never inspect arbitrary
+  // query parameters, redirect targets, or URL fragments for keywords.
+  function searchTerm(url) {
+    const name=canonical(host(url));
+    const path=url.pathname.replace(/\/$/,"");
+    if (name==="youtube.com" && path==="/results") return url.searchParams.get("search_query");
+    if (name==="search.yahoo.com" && path==="/search") return url.searchParams.get("p");
+    if ((name==="duckduckgo.com" && !path) ||
+        (path==="/search" && ["google.com","google.com.pk","google.co.uk","bing.com","search.brave.com"].includes(name)))
+      return url.searchParams.get("q");
+    return null;
   }
   function regex(rule) {
     // Support both literal /pattern/flags and raw patterns.
@@ -58,7 +71,7 @@
             const url = webURL(rule); if (!url) throw new Error("Enter a complete HTTP(S) URL");
             test = value => value === url.href;
           } else {
-            const domain = literalHost(rule); test = value => value === domain;
+            const domain = literalHost(rule); test = value => canonical(value) === domain;
           }
           groups[key].push({rule,test});
         } catch(error) { errors.push({field:key,rule,message:error.message}); }
@@ -77,6 +90,13 @@
     if (found) return result("safe","Excluded by a safe-domain rule.",found.rule);
     found=groups.dangerDomains.find(r=>r.test(target));
     if (found) return result("matched","Matched a domain rule.",found.rule);
+    if (!groups.badWords.length) return result("safe","No rule matched this page.");
+    const query=searchTerm(url);
+    if (query && query.length<=200000) {
+      const term=options.doRegexDangerKeywords?query:spaced(query);
+      found=groups.badWords.find(r=>r.test(term));
+      if (found) return result("matched","Matched a search term.",found.rule);
+    }
     if (typeof text === "string") {
       // Normalize visible text once; retain raw HTML/regex semantics.
       if (groups.badWords.length && text.length>200000) return result("error","Page text exceeds the safe scan limit; no keyword removal was applied.");
@@ -108,5 +128,3 @@
   root.DHMatcher=api;
   if(typeof module==="object"&&module.exports) module.exports=api;
 })(globalThis);
-
-

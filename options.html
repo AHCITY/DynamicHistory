@@ -1,31 +1,48 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DynamicHistory Settings</title><link rel="stylesheet" href="ui.css"><script defer src="shared.js"></script><script defer src="matcher.js"></script><script defer src="options.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DynamicHistory Settings</title><link rel="stylesheet" href="ui.css"><script defer src="shared.js"></script><script defer src="matcher.js"></script><script defer src="options.js"></script><script defer src="history.js"></script></head>
 <body class="settings">
-<header class="top"><div class="brand"><img src="icon48.png" alt=""><div><h1>DynamicHistory</h1><p>History filtering settings</p></div></div><label class="theme-label">Appearance<select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header>
-<div class="layout">
-<nav aria-label="Settings sections"><a href="#rules">Filtering rules</a><a href="#matching">Matching</a><a href="#preview">Test a rule</a><a href="#display">Visual indicators</a><a href="#data">Settings &amp; backup</a></nav>
-<main>
-<section class="panel" id="rules"><div class="section-heading"><div><h2>Filtering rules</h2><p>One rule per line. Safe domains always take precedence.</p></div><span id="rule-count" class="pill">0 rules</span></div>
-<div class="notice"><strong>Protect your existing history</strong><p>Preview mode checks rules without deleting anything. Automatic mode can remove every recorded visit to a matching URL.</p><label for="mode">History action</label><select id="mode"><option value="preview">Preview only (recommended)</option><option value="automatic">Apply existing removal rules</option></select></div>
+<header class="top">
+  <div class="brand"><img src="icon48.png" alt=""><h1>DynamicHistory</h1></div>
+  <div class="sync"><strong id="save-status" role="status">Loading…</strong><span id="save-detail"></span></div>
+  <button id="retry" hidden>Retry</button>
+  <select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+</header>
+<nav aria-label="Settings sections">
+  <a href="#rules">Rules</a><a href="#matching">Matching</a><a href="#preview">Rule tester</a>
+  <a href="#history">Past visits</a><a href="#display">Indicators</a><a href="#data">Backup</a>
+</nav>
+<main inert>
+<div id="errors" role="alert" hidden></div>
+<section hidden id="rules">
+<div class="section-heading">
+  <div><h2>Filter rules <span id="rule-count" class="pill"></span></h2><p id="mode-note"></p></div>
+  <select id="mode" aria-label="History action"><option value="preview">Preview only</option><option value="automatic">Auto-remove</option></select>
+</div>
 <div class="rule-grid">
-<div class="field"><label for="dangerDomains">Domains to match</label><textarea id="dangerDomains" rows="5" spellcheck="false" placeholder="example.com"></textarea><label class="toggle small"><input type="checkbox" id="doRegexDangerDomains"> Regular expressions</label></div>
-<div class="field"><label for="safeDomains">Safe domains</label><textarea id="safeDomains" rows="5" spellcheck="false" placeholder="docs.example.com"></textarea><label class="toggle small"><input type="checkbox" id="doRegexSafeDomains"> Regular expressions</label></div>
-<div class="field wide"><label for="badWords">Page keywords</label><textarea id="badWords" rows="5" spellcheck="false" placeholder="Example phrase"></textarea><label class="toggle small"><input type="checkbox" id="doRegexDangerKeywords"> Regular expressions</label></div>
-</div><p class="hint">Hostnames match exactly. Add subdomains as separate rules. Invalid rules prevent saving.</p><div id="errors" class="errors" role="alert" hidden></div></section>
-<section class="panel" id="matching"><h2>Matching behavior</h2><div class="setting"><div><label for="wholeWords">Match whole words</label><p>Prevents a keyword such as “art” matching “article”.</p></div><input type="checkbox" id="wholeWords"></div>
-<div class="setting"><div><label for="caseSensitive">Case-sensitive keywords</label><p>Compare uppercase and lowercase characters exactly.</p></div><input type="checkbox" id="caseSensitive"></div>
+<div class="field"><label for="dangerDomains">Domains</label><textarea id="dangerDomains" rows="5" spellcheck="false" placeholder="example.com"></textarea><label class="toggle small"><input type="checkbox" id="doRegexDangerDomains"> Regex</label></div>
+<div class="field"><label for="safeDomains">Always keep</label><textarea id="safeDomains" rows="5" spellcheck="false" placeholder="docs.example.com"></textarea><label class="toggle small"><input type="checkbox" id="doRegexSafeDomains"> Regex</label></div>
+<div class="field wide"><label for="badWords">Page &amp; search keywords</label><textarea id="badWords" rows="5" spellcheck="false" placeholder="Example phrase"></textarea><label class="toggle small"><input type="checkbox" id="doRegexDangerKeywords"> Regex</label></div>
+</div><p class="hint" id="host-hint"></p></section>
+<section hidden id="matching"><h2>Matching</h2><div class="setting"><div><label for="wholeWords">Match whole words</label><p>Prevents a keyword such as “art” matching “article”.</p></div><input type="checkbox" id="wholeWords"></div>
+<div class="setting"><div><label for="caseSensitive">Case-sensitive keywords</label><p>Applies to plain text keywords. Regex uses its own flags.</p></div><input type="checkbox" id="caseSensitive"></div>
 <div class="setting"><div><label for="doCheckEntireUrl">Compare the complete URL</label><p>Literal rules must be a full HTTP(S) URL, not just a hostname.</p></div><input type="checkbox" id="doCheckEntireUrl"></div>
 <div class="setting"><div><label for="scanAll">Scan full HTML</label><p>Includes markup and hidden text; may match unrelated content.</p></div><input type="checkbox" id="scanAll"></div>
 <div class="setting"><div><label for="continuousMatching">Continuous matching</label><p>Recheck changing pages. Off by default to reduce CPU usage.</p></div><input type="checkbox" id="continuousMatching"></div></section>
-<section class="panel" id="preview"><h2>Test a rule</h2><p class="muted">Try sample data without accessing a website or modifying history.</p><div class="field"><label for="test-url">Page URL</label><input id="test-url" type="url" placeholder="https://example.com/article"></div><div class="field"><label for="test-text">Sample page text (optional)</label><textarea id="test-text" rows="3" placeholder="Enter a sample sentence"></textarea></div><button id="test" type="button">Test current rules</button><div id="test-result" role="status" class="result" hidden></div></section>
-<section class="panel" id="display"><h2>Visual indicators</h2><p class="muted">The red outline indicates confirmed removal, not merely a match.</p>
-<div class="setting"><div><label for="doOutline">Page outline</label><p>Display an unobtrusive outline when history was removed.</p></div><input type="checkbox" id="doOutline"></div><div class="inline-settings"><label>Outline color<input id="outlineColor" type="color"></label><div class="outline-demo" id="outline-demo" aria-hidden="true">Page preview</div></div>
+<section hidden id="preview"><h2>Test a rule</h2><p class="muted">Try sample data without accessing a website or modifying history.</p><div class="field"><label for="test-url">Page URL</label><input id="test-url" type="url" placeholder="https://example.com/article"></div><div class="field"><label for="test-text">Sample page text (optional)</label><textarea id="test-text" rows="3" placeholder="Enter a sample sentence"></textarea></div><button id="test" type="button">Test current rules</button><div id="test-result" role="status" class="result" hidden></div></section>
+<section hidden id="display"><h2>Visual indicators</h2><p class="muted">Dashed for preview · Solid for verified removal</p>
+<div class="setting"><div><label for="doOutline">Page outline</label><p>Uses the same color in both modes.</p></div><input type="checkbox" id="doOutline"></div><div class="inline-settings"><label>Outline color<input id="outlineColor" type="color"></label><div class="outline-demo" id="outline-demo" aria-hidden="true">Page preview</div></div>
 <div class="setting"><label for="doPrefix">Title prefix</label><input type="checkbox" id="doPrefix"></div><div class="field"><label for="prefixText">Prefix text</label><input id="prefixText" type="text"></div>
 <div class="setting"><label for="doBadge">Toolbar badge</label><input type="checkbox" id="doBadge"></div><div class="inline-settings"><label>Badge text<input id="badgeText" type="text" maxlength="4"></label><label>Badge color<input id="badgeColor" type="color"></label></div>
 <details><summary>Advanced display customization</summary><div class="setting"><label for="injectCss">Custom CSS</label><input type="checkbox" id="injectCss"></div><div class="field"><label for="cssCode">CSS applied to matched pages after removal</label><textarea id="cssCode" rows="5" spellcheck="false" placeholder="/* Add styles here */"></textarea></div></details></section>
-<section class="panel" id="data"><h2>Settings &amp; backup</h2><p class="muted">Settings are stored locally on this Firefox profile. Importing or restoring a backup never activates automatic removal.</p><div class="actions"><button id="backup" class="secondary">Export settings</button><button id="restore" class="secondary">Import settings</button><button id="reset" class="danger">Reset settings</button><input id="file-input" type="file" accept="application/json,.json" hidden></div><p class="hint">DynamicHistory 2.18.0 · MIT-licensed · Original project by Andy Bao</p></section>
-</main></div>
-<footer class="savebar"><div><strong id="save-status" role="status">Loading settings…</strong><p id="save-detail">Review settings before saving.</p></div><button id="save" class="primary" disabled>Save changes</button></footer>
+<section hidden id="data"><h2>Settings &amp; backup</h2><p class="muted">Settings are stored locally on this Firefox profile. Importing or restoring a backup never activates automatic removal.</p><div class="actions"><button id="backup" class="secondary">Export settings</button><button id="restore" class="secondary">Import settings</button><button id="reset" class="danger">Reset settings</button><input id="file-input" type="file" accept="application/json,.json" hidden></div><p class="hint">DynamicHistory 2.19.0 · MIT-licensed · Original project by Andy Bao</p></section>
+<section hidden id="history">
+<h2>Past visits</h2>
+<p>Check saved titles, search terms and domains. Firefox history doesn’t include page bodies.</p>
+<div class="actions"><button id="scan">Find matches</button><button id="remove" class="danger" disabled>Remove selected</button></div>
+<p id="summary" role="status"></p><div id="matches"></div>
+</section>
+</main>
+
 <dialog id="confirm-dialog"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="actions"><button value="cancel" class="secondary">Cancel</button><button value="confirm" class="primary">Confirm</button></div></form></dialog>
 </body></html>

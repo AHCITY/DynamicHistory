@@ -15,7 +15,7 @@
   "short_name": "DynamicHistory",
   "author": "nulldev",
   "description": "Manage Firefox history with precise, transparent filtering rules.",
-  "version": "2.18.0",
+  "version": "2.19.0",
   "permissions": [
     "tabs",
     "history",
@@ -65,4 +65,3 @@
     "default_title": "DynamicHistory"
   }
 }
-

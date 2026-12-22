@@ -1,3 +1,11 @@
+# DynamicHistory 2.19.0
+
+- Match bare and www hosts in both directions. Plain rules accept HTTP(S) origins. Other subdomains and full URL rules stay exact.
+- Verify Firefox visits after removal, recheck late writes, and allow an explicit retry from the toolbar.
+- Show a dashed outline in preview and a solid one after confirmed removal. Private tabs stay in preview.
+- Match search terms on supported results pages. Past visits checks titles, domains and search terms locally, with confirmation for selected URLs.
+- Organize settings into tabs, save completed edits automatically and report validation, storage and removal failures.
+
 # DynamicHistory 2.18.0 — Firefox maintenance build
 
 ## Filtering and reliability

@@ -13,14 +13,16 @@
   };
   function mark(result) {
     cleanup();
-    if(result.status!=="removed") return;
+    const preview=result.status==="preview";
+    if(!preview && result.status!=="removed") return;
     const opt=result.options||options;
     if(opt.doOutline && document.documentElement) {
       indicator=document.createElement("div");
       indicator.setAttribute("aria-hidden","true");
-      indicator.style.cssText="all:initial!important;position:fixed!important;inset:0!important;box-sizing:border-box!important;pointer-events:none!important;z-index:2147483647!important;border:5px solid "+opt.outlineColor+"!important;";
+      indicator.style.cssText="all:initial!important;position:fixed!important;inset:0!important;box-sizing:border-box!important;pointer-events:none!important;z-index:2147483647!important;border:5px "+(preview?"dashed ":"solid ")+opt.outlineColor+"!important;";
       document.documentElement.appendChild(indicator);
     }
+    if(preview) return;
     if(opt.doPrefix && opt.prefixText) {
       ownPrefix=opt.prefixText;originalTitle=document.title;
       if(!originalTitle.startsWith(ownPrefix)) document.title=ownPrefix+originalTitle;
@@ -79,17 +81,23 @@
     observe(); await scan(true);
   }
   browser.runtime.onMessage.addListener(msg=>{
-    if(msg?.type==="navigation") {
+    if(msg?.type==="applyPage") {
+      reviewOnly=false;
+      return scan(true).then(()=>({ok:true}));
+    }
+    if(msg?.type==="navigation" || msg?.type==="recheck") {
       cleanup(); previous=null; scan(true);
     }
   });
   browser.storage.onChanged.addListener((changes,area)=>{
     if(area!=="local"||!changes[DH.KEY])return;
-    serial++;options=DH.normalize(changes[DH.KEY].newValue);
-    reviewOnly=true;cleanup();previous=null;observe();scan(true);
+    if(JSON.stringify(changes[DH.KEY].oldValue)===JSON.stringify(changes[DH.KEY].newValue))return;
+    const next=DH.normalize(changes[DH.KEY].newValue);
+    const matching=["mode","dangerDomains","safeDomains","badWords","doRegexDangerDomains","doRegexSafeDomains","doRegexDangerKeywords","doCheckEntireUrl","scanAll","caseSensitive","wholeWords"];
+    if(matching.some(key=>options[key]!==next[key])) reviewOnly=true;
+    serial++;options=next;
+    cleanup();previous=null;observe();scan(true);
   });
-  addEventListener("pageshow",event=>{if(event.persisted){previous=null;scan(true);}});
+  addEventListener("pageshow",event=>{if(event.persisted){reviewOnly=false;previous=null;scan(true);}});
   start();
 })();
-
-

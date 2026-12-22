@@ -1,7 +1,7 @@
 /* DynamicHistory — MIT, original copyright (c) 2017 Andy Bao. */
 "use strict";
 const states = new Map();
-const removedByTab = new Map();
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let revision=0;
 let rulesReady=DH.ensureSettings().then(DHMatcher.compile);
 const pending=new Map();
@@ -34,24 +34,38 @@ async function checkedPage(request,sender) {
   const options=compiled.options;
   if (result.status==="matched") {
     // Never delete existing history merely because a setting has changed.
-    if (options.mode!=="automatic" || request.reviewOnly) {
+    if (options.mode!=="automatic" || request.reviewOnly || tab.incognito || sender.tab.incognito) {
       result.status="preview";
-      result.reason += " Preview only; history is unchanged.";
+      result.reason += request.reviewOnly && options.mode==="automatic"
+        ? " Rules changed. Reload or apply to this page."
+        : " Preview only. History is unchanged.";
     } else {
       // deleteUrl affects all visits to the exact URL; never issue a broad
       // range or domain deletion. Re-check current URL and configuration.
-      const latest=await browser.tabs.get(tabId).catch(()=>null);
-      if (!latest || latest.url!==request.url || !current() || revision!==rev) return {status:"stale"};
       try {
-        if(removedByTab.get(tabId)!==request.url) {
-          await browser.history.deleteUrl({url:request.url});
-          if(current()&&revision===rev) removedByTab.set(tabId,request.url);
+        const url=request.url;
+        const visits=()=>browser.history.getVisits({url});
+        let recorded=await visits();
+        // Firefox may still be committing a navigation at document_idle.
+        for (const delay of [150,500]) {
+          if (recorded.length || states.get(tabId)?.status==="removed") break;
+          await pause(delay);
+          if (!current() || revision!==rev) return {status:"stale"};
+          recorded=await visits();
+        }
+        const latest=await browser.tabs.get(tabId);
+        if (latest.url!==url || latest.incognito || !current() || revision!==rev) return {status:"stale"};
+        if (recorded.length) {
+          await browser.history.deleteUrl({url});
+          if ((await visits()).length) throw Error("Visits remain");
+        } else if (states.get(tabId)?.status!=="removed") {
+          return stateFor(tabId,{...result,options,status:"preview",reason:"Rule matched. No recorded visit was found."},url,rev);
         }
         result.status="removed";
-        result.reason += " History removal completed.";
+        result.reason += " Firefox reports no remaining visits.";
       } catch (_) {
         result.status="error";
-        result.reason="Firefox could not remove this URL from history.";
+        result.reason="Could not verify removal. Check history and reload to retry.";
       }
     }
   }
@@ -75,7 +89,7 @@ browser.runtime.onMessage.addListener((request,sender)=>{
 async function clearTab(tabId) {
   pending.set(tabId,(pending.get(tabId)||0)+1);
   states.delete(tabId);
-  removedByTab.delete(tabId);
+
   notifyPopup();
   await browser.browserAction.setBadgeText({tabId,text:""}).catch(()=>{});
 }
@@ -85,15 +99,27 @@ browser.tabs.onUpdated.addListener((tabId,change)=>{
     if (change.url) browser.tabs.sendMessage(tabId,{type:"navigation"}).catch(()=>{});
   }
 });
-browser.tabs.onRemoved.addListener(tabId=>{ pending.delete(tabId); states.delete(tabId); removedByTab.delete(tabId); });
+browser.history.onVisited.addListener(item=>{
+  // A late write (or a repeat visit) needs another current-page check.
+  for (const [id,state] of states) {
+    if (item.url===state.url && state.options.mode==="automatic" &&
+        (state.status==="removed" || state.status==="preview"))
+      browser.tabs.sendMessage(id,{type:"recheck"}).catch(()=>{});
+  }
+});
+browser.tabs.onRemoved.addListener(tabId=>{ pending.delete(tabId); states.delete(tabId);  });
 browser.storage.onChanged.addListener((changes,area)=>{
   if(area!=="local"||!changes[DH.KEY]) return;
+  const {oldValue,newValue}=changes[DH.KEY];
+  if(JSON.stringify(oldValue)===JSON.stringify(newValue))return;
   revision++;
   rulesReady=Promise.resolve(DHMatcher.compile(changes[DH.KEY].newValue));
-  for (const id of states.keys()) clearTab(id);
+  const previous=DH.normalize(oldValue), next=DH.normalize(newValue);
+  const cosmetic=["theme","doOutline","outlineColor","doBadge","badgeColor","badgeText","doPrefix","prefixText","injectCss","cssCode"];
+  if(Object.keys(previous).some(key=>!cosmetic.includes(key)&&previous[key]!==next[key])){
+    for(const id of states.keys())clearTab(id);
+  }
 });
 browser.runtime.onInstalled.addListener(async details=>{
   if(details.reason==="install") await browser.runtime.openOptionsPage().catch(()=>{});
 });
-
-

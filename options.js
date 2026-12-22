@@ -26,9 +26,12 @@ function refresh(){
   const errors=$("errors");errors.hidden=!compiled.errors.length;
   errors.textContent=compiled.errors.map(e=>e.field+": "+e.rule+" — "+e.message).join("\n");
   dirty=saved!==null&&JSON.stringify(saved)!==JSON.stringify(value);
-  $("save").disabled=!dirty||!!compiled.errors.length;
-  $("save-status").textContent=compiled.errors.length?"Rules need attention":dirty?"Unsaved changes":"Settings saved";
-  $("save-detail").textContent=dirty?"Save to apply changes.":"Your settings are stored on this profile.";
+  $("mode-note").textContent=value.mode==="preview"?"Dashed border on matches. History stays intact.":"Removes all visits to each matching URL on navigation.";
+  $("host-hint").textContent="One rule per line. Always keep wins. "+(value.doCheckEntireUrl?"Use complete URLs.":"Plain domains include www and both HTTP and HTTPS.");
+  $("outline-demo").style.borderStyle=value.mode==="preview"?"dashed":"solid";
+  $("retry").hidden=true;
+  $("save-status").textContent=compiled.errors.length?"Rules need attention":dirty?"Editing":"Saved";
+  $("save-detail").textContent=dirty?"Leave the field to save.":"";
   return compiled;
 }
 async function confirmAction(title,message){
@@ -39,17 +42,50 @@ async function confirmAction(title,message){
     dialog.returnValue="cancel";dialog.showModal();
   });
 }
+let saving=false,queued=false;
 async function apply(){
-  const result=refresh();if(result.errors.length||!dirty)return;
-  const value=result.options;
-  if(value.mode==="automatic"&&saved?.mode!=="automatic"){
-    if(!await confirmAction("Apply automatic removal?","Matching URLs may lose all of their recorded visits. Test your rules first. Existing open pages will be previewed until their next navigation."))return;
+  if(!saved)return;
+  if(saving){queued=true;return;}
+  const result=refresh();
+  if(result.errors.length||!dirty)return;
+  saving=true;
+  try {
+    const value=result.options;
+    if(value.mode==="automatic" && saved.mode!=="automatic" &&
+       !await confirmAction("Enable automatic removal?","Firefox removes all visits to each matching URL. Reload open pages to apply new rules.")){
+      $("mode").value="preview";
+      refresh();
+      queued=dirty;
+      return;
+    }
+    $("save-status").textContent="Saving…";
+    if(JSON.stringify(await DH.getSettings())!==JSON.stringify(saved))
+      throw Error("Settings changed elsewhere. Export your edits and reload.");
+    saved=await DH.saveSettings(value);
+    refresh();
+  }catch(error){
+    $("save-status").textContent="Not saved";
+    $("save-detail").textContent=error.message;
+    $("retry").hidden=false;
+  }finally{
+    saving=false;
+    if(queued){queued=false;apply();}
   }
-  $("save").disabled=true;
-  try{saved=await DH.saveSettings(value);refresh();}catch(_){$("save-status").textContent="Unable to save settings";$("save-detail").textContent="Try again; your changes remain in this form.";$("save").disabled=false;}
 }
-for(const key of keys)$(key).addEventListener("input",refresh);
-$("save").addEventListener("click",apply);
+function navigate(){
+  const panels=[...document.querySelectorAll("main section")];
+  const active=panels.find(p=>"#"+p.id===location.hash)||$("rules");
+  for(const panel of panels)panel.hidden=panel!==active;
+  for(const link of document.querySelectorAll("nav a"))
+    link.setAttribute("aria-current",link.hash==="#"+active.id?"page":"false");
+}
+addEventListener("hashchange",navigate);
+navigate();
+for(const key of keys){
+  $(key).addEventListener("input",refresh);
+  $(key).addEventListener("change",apply);
+}
+$("retry").addEventListener("click",apply);
 document.addEventListener("keydown",event=>{if((event.ctrlKey||event.metaKey)&&event.key==="s"){event.preventDefault();apply();}});
 addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue="";}});
 $("test").addEventListener("click",async()=>{
@@ -67,24 +103,26 @@ $("file-input").addEventListener("change",async()=>{
   try{
     if(file.size>1024*1024)throw Error("Backup exceeds 1 MB");
     const value=JSON.parse(await file.text());
-    if(!value||typeof value!=="object"||Array.isArray(value)||!keys.some(k=>Object.hasOwn(value,k)))throw Error("Not a DynamicHistory settings backup");
-    const imported=DH.normalize({...value,mode:"preview"});
-    writeForm(imported);
-    $("save-status").textContent="Imported into form";$("save-detail").textContent="Review and save to apply. Preview mode is enabled.";
+    if(!value||typeof value!=="object"||Array.isArray(value)||!["dangerDomains","badWords","safeDomains"].some(k=>typeof value[k]==="string")||keys.some(k=>Object.hasOwn(value,k)&&typeof value[k]!==typeof DH.DEFAULTS[k]))throw Error("Not a DynamicHistory settings backup");
+    const imported=DH.normalize({...saved,...value,mode:"preview"});
+    if(DHMatcher.compile(imported).errors.length)throw Error("Invalid rules in backup. Your saved settings are unchanged.");
+    if(await confirmAction("Replace current settings?","The backup will open in preview mode.")){
+      writeForm(imported);
+      await apply();
+    }
   }catch(error){$("save-status").textContent="Import failed";$("save-detail").textContent=error.message;}
 });
 $("reset").addEventListener("click",async()=>{
-  if(!await confirmAction("Reset settings?","Replace the form with default settings? Nothing changes until you save."))return;
-  writeForm(DH.DEFAULTS);
+  if(!await confirmAction("Reset settings?","Remove your rules and restore default settings?"))return;
+  writeForm(DH.DEFAULTS);await apply();
 });
 async function init(){
   try {
     saved=await DH.getSettings();
     writeForm(saved);
+    document.querySelector("main").inert=false;
   } catch (_) {
     $("save-status").textContent="Unable to load settings";$("save-detail").textContent="Reload this page before editing.";
   }
 }
 init();
-
-
